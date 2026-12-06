@@ -436,7 +436,7 @@ if(!hayBT)$('avisoInicio').textContent=window.self!==window.top
 async function conectar(){
   if(!hayBT){$('avisoInicio').textContent='Bluetooth web no disponible aquí. Prueba el simulador o abre la app en Chrome para Android.';return}
   try{
-    await pantallaCompleta();
+    // requestDevice debe ser lo primero del clic: la pantalla completa "gasta" el gesto
     dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]},{name:'SumProteo'}],optionalServices:[SVC]});
     dev.addEventListener('gattserverdisconnected',alDesconectar);
     salirManual=false;conexion='conectando';mostrarControl();
@@ -514,7 +514,7 @@ const sim={neutro:true,armado:false,manejo:0,turbo:0,bajones:0,t0:ahora(),uL:0,u
 function iniciarSim(){
   modoSim=true;conexion='sim';
   try{const g=JSON.parse(localStorage.getItem('sumproteo.sim')||'null');if(g)aj={...AJ_FABRICA,...g}}catch(e){}
-  pintarAjustes();pantallaCompleta();mostrarControl();pedirWakeLock();
+  pintarAjustes();mostrarControl();pedirWakeLock();
 }
 function simular(L,R,band){
   const arm=!!(band&F_ARMADO);
@@ -674,6 +674,8 @@ async function pantallaCompleta(){
 async function pedirWakeLock(){try{if('wakeLock' in navigator)wakeLock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&conexion!=='desconectado')pedirWakeLock()});
 document.addEventListener('contextmenu',e=>e.preventDefault());
+// Pantalla completa con el primer toque en el control (necesita un gesto propio)
+$('control').addEventListener('pointerdown',()=>{if(!document.fullscreenElement)pantallaCompleta()},true);
 
 if('serviceWorker' in navigator&&window.self===window.top){navigator.serviceWorker.register('sw.js').catch(()=>{})}
 
