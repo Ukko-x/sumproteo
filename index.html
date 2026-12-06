@@ -47,6 +47,7 @@ button:focus-visible{outline:2px solid var(--oro);outline-offset:2px}
       <button id="btnSim">Simulador (sin robot)</button>
       <button id="btnCheck0">Checklist</button>
     </div>
+    <button id="btnTodos" style="margin-top:10px;background:none;border:0;color:var(--mut);text-decoration:underline;min-height:36px">¿No aparece? Buscar todos los dispositivos</button>
     <p class="aviso" id="avisoInicio"></p>
   </div>
 </section>
@@ -433,17 +434,20 @@ if(!hayBT)$('avisoInicio').textContent=window.self!==window.top
   ?'Esta vista no permite Bluetooth. Abre la app desde su página propia en Chrome para Android. El simulador sí funciona aquí.'
   :'Este navegador no tiene Bluetooth web. Usa Chrome en Android (con Bluetooth y ubicación encendidos).';
 
-async function conectar(){
+async function conectar(todos){
   if(!hayBT){$('avisoInicio').textContent='Bluetooth web no disponible aquí. Prueba el simulador o abre la app en Chrome para Android.';return}
   try{
     // requestDevice debe ser lo primero del clic: la pantalla completa "gasta" el gesto
-    dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]},{name:'SumProteo'}],optionalServices:[SVC]});
+    dev=await navigator.bluetooth.requestDevice(todos===true
+      ?{acceptAllDevices:true,optionalServices:[SVC]}
+      :{filters:[{services:[SVC]},{name:'SumProteo'}],optionalServices:[SVC]});
     dev.addEventListener('gattserverdisconnected',alDesconectar);
     salirManual=false;conexion='conectando';mostrarControl();
     await abrirGatt();
   }catch(e){
     conexion='desconectado';
-    if(e&&e.name==='NotFoundError')$('avisoInicio').textContent='No elegiste el robot. ¿Está encendido con el LED parpadeando lento?';
+    if(e&&e.name==='NotFoundError')$('avisoInicio').textContent='No elegiste el robot. ¿Está encendido con el LED parpadeando lento? Si el LED está fijo, otro equipo (p. ej. Windows) ya está conectado a él.';
+    else if(e&&e.name==='NotSupportedError'||/service/i.test(e&&e.message||''))$('avisoInicio').textContent='Ese dispositivo no tiene el servicio de SumProteo: probablemente el ESP32 aún tiene el firmware viejo. Dale Upload al firmware nuevo.';
     else $('avisoInicio').textContent='No se pudo conectar: '+(e&&e.message||e);
     mostrarInicio();
   }
@@ -662,7 +666,8 @@ $('btnAjustes').addEventListener('click',()=>{if(!armado){pintarAjustes();$('cap
 $('cerrarAjustes').addEventListener('click',cerrarCapas);
 for(const id of ['btnCheck','btnCheck0'])$(id).addEventListener('click',()=>{if(!armado){pintarCheck();$('capaCheck').classList.remove('oculto')}});
 $('cerrarCheck').addEventListener('click',cerrarCapas);
-$('btnConectar').addEventListener('click',conectar);
+$('btnConectar').addEventListener('click',()=>conectar(false));
+$('btnTodos').addEventListener('click',()=>conectar(true));
 $('btnSim').addEventListener('click',iniciarSim);
 function revisarGiro(){$('capaGira').classList.toggle('oculto',!($('inicio').classList.contains('oculto')&&innerHeight>innerWidth))}
 addEventListener('resize',revisarGiro);
