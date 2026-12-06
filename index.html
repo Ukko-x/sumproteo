@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#6C1D45">
+<meta name="mobile-web-app-capable" content="yes">
+<title>SumProteo Control</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+/* VOICE: control de competencia, sobrio y legible a un vistazo
+   IDEA: tablero de un control de radio RC con la identidad del IPN
+   PICTURE: los dos pulgares; el centro informa, los lados mandan
+   COLOUR and TYPE: noche guinda, guinda IPN #6C1D45, dorado para TURBO y alertas; system-ui
+   LAYOUT: horizontal, 3 columnas: pulgar izq | centro | pulgar der */
+:root{--bg:#140a10;--panel:#21111a;--panel2:#2c1824;--line:#43283a;--ink:#f6eff3;--mut:#bba5b1;
+--guinda:#6C1D45;--guinda2:#9b3368;--oro:#d8aa3e;--oroink:#2a1d02;--ok:#4cc38a;--bad:#ff6b6b}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,Roboto,"Segoe UI",sans-serif;
+overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--oro);outline-offset:2px}
+.oculto{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#inicio{position:fixed;inset:0;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) 16px;background:var(--bg)}
+.tarjeta{width:min(520px,100%);text-align:center}
+.logo{width:96px;height:96px;margin:0 auto 10px;border-radius:50%;background:var(--guinda);display:grid;place-items:center;font-weight:800;font-size:34px;letter-spacing:-1px;border:3px solid var(--oro)}
+.tarjeta h1{font-size:30px;line-height:1.05;margin:4px 0 2px}
+.tarjeta p{color:var(--mut);margin:6px 0 16px}
+.botones{display:grid;gap:10px}
+.primario{background:var(--guinda);border-color:var(--guinda2);font-weight:700;font-size:18px;min-height:56px}
+.aviso{color:var(--oro);font-size:14px;min-height:20px}
+</style>
+<section id="inicio">
+  <div class="tarjeta">
+    <div class="logo">SP</div>
+    <h1>SumProteo Control</h1>
+    <p>Minisumo RC · ESIME · IPN</p>
+    <div class="botones">
+      <button class="primario" id="btnConectar">Conectar al robot</button>
+      <button id="btnSim">Simulador (sin robot)</button>
+      <button id="btnCheck0">Checklist</button>
+    </div>
+    <p class="aviso" id="avisoInicio"></p>
+  </div>
+</section>
+
+<style>
+#control{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr;padding:max(6px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+.barra{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.pill{border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap;background:var(--panel2);border:1px solid var(--line)}
+.pill.ok{background:#12301f;border-color:#246b46;color:#9be6bf}
+.pill.mal{background:#3b1414;border-color:#8a2b2b;color:#ffb3b3}
+.pill.sim{background:#2a2410;border-color:#6b5a1d;color:var(--oro)}
+#reloj{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;padding:0 8px;min-height:40px}
+#reloj.fin{color:var(--oro)}
+.marcador{display:flex;gap:4px;align-items:center;font-variant-numeric:tabular-nums}
+.marcador button{min-height:40px;padding:0 10px;font-weight:700}
+.esp{flex:1}
+.icono{min-height:40px;width:44px;padding:0;font-size:20px}
+#btnArmar{position:relative;overflow:hidden;min-width:132px;min-height:44px;font-weight:800;letter-spacing:.5px;background:var(--panel2)}
+#btnArmar .llenado{position:absolute;inset:0;background:var(--guinda);transform-origin:left;transform:scaleX(0)}
+#btnArmar span{position:relative}
+#btnArmar.armado{background:var(--guinda2);border-color:var(--oro);animation:pulso 1s infinite}
+@keyframes pulso{50%{background:var(--guinda)}}
+</style>
+<section id="control" class="oculto">
+  <div class="barra">
+    <span class="pill" id="estado">Desconectado</span>
+    <span class="pill" id="uso" title="Uso desde la última carga">Manejo 0:00 · Turbo 0:00</span>
+    <button id="reloj" title="Tócalo desarmado para reiniciar">1:00</button>
+    <div class="marcador"><button id="ptsN" aria-label="Round ganado">0</button><span>–</span><button id="ptsR" aria-label="Round perdido">0</button></div>
+    <span class="esp"></span>
+    <button class="icono" id="btnCheck" aria-label="Checklist">✓</button>
+    <button class="icono" id="btnAjustes" aria-label="Ajustes">⚙</button>
+    <button id="btnArmar"><i class="llenado"></i><span id="txtArmar">MANTÉN: ARMAR</span></button>
+  </div>
+
+<style>
+.campo{display:grid;grid-template-columns:minmax(0,30fr) minmax(0,40fr) minmax(0,30fr);gap:10px;padding-top:8px;min-height:0}
+.zona{position:relative;border-radius:18px;background:var(--panel);border:1px solid var(--line);touch-action:none;overflow:hidden;display:grid;place-items:center}
+.zona.activa{border-color:var(--guinda2)}
+.pista{position:absolute;background:var(--panel2);border:1px solid var(--line);border-radius:999px}
+.pista.v{width:58px;top:12%;bottom:12%;left:calc(50% - 29px)}
+.pista.h{height:58px;left:8%;right:8%;top:calc(50% - 29px)}
+.pista.xy{width:min(70%,190px);aspect-ratio:1;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%)}
+.pista::after{content:"";position:absolute;background:var(--line)}
+.pista.v::after{left:8px;right:8px;top:50%;height:2px}
+.pista.h::after{top:8px;bottom:8px;left:50%;width:2px}
+.perilla{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:var(--guinda2);border:2px solid #d784ad;will-change:transform}
+.etq{position:absolute;font-size:12px;color:var(--mut)}
+.etq.ar{top:4%}.etq.ab{bottom:4%}.etq.iz{left:4%;top:calc(50% + 34px)}.etq.de{right:4%;top:calc(50% + 34px)}
+.der{display:grid;grid-template-rows:auto 1fr;gap:10px;min-height:0}
+#btnTurbo{min-height:76px;border-radius:18px;background:#3a2d0c;border:2px solid #7a6220;color:var(--oro);font-size:22px;font-weight:900;letter-spacing:1px;touch-action:none}
+#btnTurbo.on{background:var(--oro);color:var(--oroink);border-color:#ffe3a0}
+</style>
+  <div class="campo">
+    <div class="zona" id="zonaIzq"></div>
+
+<style>
+.centro{display:flex;flex-direction:column;gap:8px;min-height:0;justify-content:space-between}
+.modos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.modos button{min-height:46px;font-weight:700;font-size:14px}
+.modos button.sel{background:var(--guinda);border-color:var(--oro)}
+.modos button[data-m="turbo"].sel{background:var(--oro);color:var(--oroink);border-color:#ffe3a0}
+.pivotes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pivotes button{min-height:58px;font-weight:700;touch-action:none}
+.pivotes button.on{background:var(--guinda2);border-color:var(--oro)}
+.barras{display:grid;grid-template-columns:auto minmax(0,1fr) 40px;gap:4px 8px;align-items:center;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.bar{height:10px;border-radius:5px;background:var(--panel2);position:relative;overflow:hidden}
+.bar i{position:absolute;top:0;bottom:0;left:50%;background:var(--guinda2)}
+.bar::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--mut)}
+.contadores{display:flex;gap:10px;justify-content:center;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.contadores b.cal{color:var(--oro)}
+#banda{border-radius:12px;padding:8px 10px;text-align:center;font-weight:800;font-size:16px;min-height:40px;background:var(--panel);border:1px solid var(--line);color:var(--mut)}
+#banda.alerta{background:var(--oro);color:var(--oroink);border-color:#ffe3a0;animation:parp .4s steps(2) infinite}
+#banda.info{background:var(--guinda);color:var(--ink);border-color:var(--guinda2)}
+@keyframes parp{50%{opacity:.55}}
+#aperturas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 64px;gap:6px}
+#aperturas button{min-height:40px;font-size:13px;padding:0 6px}
+</style>
+    <div class="centro">
+      <div class="modos" id="modos">
+        <button data-m="prec">Precisión</button>
+        <button data-m="norm" class="sel">Normal</button>
+        <button data-m="turbo">Turbo</button>
+      </div>
+      <div id="banda">Desarmado</div>
+      <div class="pivotes">
+        <button id="pivIzq">⟲ Pivote izq</button>
+        <button id="pivDer">Pivote der ⟳</button>
+      </div>
+      <div id="aperturas" class="oculto">
+        <button data-a="embestida">Embestida</button>
+        <button data-a="flanqueo">Flanqueo</button>
+        <button data-a="finta">Finta</button>
+        <button id="lado">Der</button>
+      </div>
+      <div class="barras">
+        <span>Izq</span><div class="bar"><i id="barI"></i></div><span id="numI">0 %</span>
+        <span>Der</span><div class="bar"><i id="barD"></i></div><span id="numD">0 %</span>
+      </div>
+      <div class="contadores"><span>Quieto <b id="cQuieto">0</b> s</span><span>Girando <b id="cGiro">0</b> s</span><span id="lat">— ms</span></div>
+    </div>
+
+    <div class="der">
+      <button id="btnTurbo">TURBO</button>
+      <div class="zona" id="zonaDer"></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.capa{position:fixed;inset:0;background:rgba(10,4,8,.92);display:grid;place-items:center;padding:10px;z-index:10}
+.hoja{width:min(860px,100%);max-height:100%;overflow:auto;touch-action:pan-y;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px 18px}
+.hoja header{display:flex;align-items:center;gap:10px;position:sticky;top:-14px;background:var(--panel);padding:8px 0;z-index:1}
+.hoja h2{font-size:22px;margin:0;flex:1}
+.hoja h3{font-size:15px;color:var(--oro);margin:18px 0 6px;border-top:1px solid var(--line);padding-top:12px}
+.fila{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) 64px;gap:10px;align-items:center;min-height:44px}
+.fila output{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.fila small,.nota{color:var(--mut);font-size:13px}
+input[type=range]{width:100%;accent-color:var(--guinda2);height:32px}
+.opciones{display:flex;gap:6px;flex-wrap:wrap}
+.opciones button.sel{background:var(--guinda);border-color:var(--oro)}
+.acciones{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.interruptor{display:flex;align-items:center;gap:10px;min-height:44px}
+.interruptor input{width:24px;height:24px;accent-color:var(--guinda2)}
+.dato{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.dato b{font-variant-numeric:tabular-nums}
+#asistente{background:var(--panel2);border:1px solid var(--oro);border-radius:12px;padding:10px;margin-top:8px}
+#guardado{font-size:13px;color:var(--ok)}
+.lista label{display:flex;gap:12px;align-items:center;min-height:46px;border-bottom:1px solid var(--line);font-size:16px}
+.lista input{width:26px;height:26px;accent-color:var(--guinda2);flex:none}
+</style>
+<section class="capa oculto" id="capaAjustes">
+  <div class="hoja">
+    <header><h2>Ajustes</h2><span id="guardado"></span><button id="cerrarAjustes">Cerrar</button></header>
+    <p class="nota" id="notaAjustes">Los ajustes de motores y modos se guardan en el robot: el teléfono de respaldo maneja igual.</p>
+
+    <h3>Manejo</h3>
+    <div class="fila"><span>Esquema</span><div class="opciones" id="optEsquema">
+      <button data-v="dividido">Dividido</button><button data-v="tanque">Tanque</button><button data-v="joystick">Joystick</button></div><span></span></div>
+    <div class="fila"><span>Curva exponencial<br><small>más fino cerca del centro</small></span><input type="range" id="expo" min="0" max="90" step="5"><output id="oExpo"></output></div>
+    <div class="fila"><span>Duración del round</span><div class="opciones" id="optRound">
+      <button data-v="60">1:00</button><button data-v="120">2:00</button><button data-v="180">3:00</button></div><span></span></div>
+    <label class="interruptor"><input type="checkbox" id="vibrar"> Vibración del teléfono</label>
+
+    <h3>Modos (avance y giro, %)</h3>
+    <div class="fila"><span>Precisión · avance</span><input type="range" id="velPrec" min="10" max="100" step="5"><output id="oVelPrec"></output></div>
+    <div class="fila"><span>Precisión · giro</span><input type="range" id="giroPrec" min="10" max="100" step="5"><output id="oGiroPrec"></output></div>
+    <div class="fila"><span>Normal · avance</span><input type="range" id="velNorm" min="10" max="100" step="5"><output id="oVelNorm"></output></div>
+    <div class="fila"><span>Normal · giro</span><input type="range" id="giroNorm" min="10" max="100" step="5"><output id="oGiroNorm"></output></div>
+    <div class="fila"><span>Turbo · giro<br><small>avance siempre 100 %</small></span><input type="range" id="giroTurbo" min="10" max="100" step="5"><output id="oGiroTurbo"></output></div>
+
+    <h3>Motores</h3>
+    <div class="fila"><span>PWM mínimo izq<br><small>donde empieza a girar</small></span><input type="range" id="minIzq" min="0" max="60" step="1"><output id="oMinIzq"></output></div>
+    <div class="fila"><span>PWM mínimo der</span><input type="range" id="minDer" min="0" max="60" step="1"><output id="oMinDer"></output></div>
+    <div class="acciones"><button id="asisIzq">Asistente izq</button><button id="asisDer">Asistente der</button></div>
+    <div id="asistente" class="oculto">
+      <p style="margin:0 0 8px">Robot en el piso, fuera del dojo. El motor <b id="asisLado"></b> sube poco a poco: toca <b>Ya se movió</b> en cuanto la rueda gire.</p>
+      <div class="acciones"><button class="primario" id="asisYa">Ya se movió (<span id="asisVal">0</span> %)</button><button id="asisCancelar">Cancelar</button></div>
+    </div>
+    <div class="fila"><span>Trim<br><small>si se va de lado</small></span><input type="range" id="trim" min="-20" max="20" step="1"><output id="oTrim"></output></div>
+    <p class="nota">Si el robot se va a la <b>derecha</b>, mueve el trim a la izquierda (frena la rueda izquierda); si se va a la <b>izquierda</b>, a la derecha. Calibra primero el PWM mínimo.</p>
+    <div class="acciones"><button id="pruebaRecta">Prueba recta 2 s</button><button id="probarIzq">Probar motor izq</button><button id="probarDer">Probar motor der</button></div>
+    <div class="fila"><span>Rampa de aceleración<br><small>evita que patine al arrancar</small></span><input type="range" id="rampa" min="0" max="50" step="1"><output id="oRampa"></output></div>
+    <label class="interruptor"><input type="checkbox" id="invIzq"> Invertir motor izquierdo</label>
+    <label class="interruptor"><input type="checkbox" id="invDer"> Invertir motor derecho</label>
+    <label class="interruptor"><input type="checkbox" id="intercambiar"> Intercambiar motores (izq ↔ der)</label>
+
+    <h3>Batería y diagnóstico</h3>
+    <div class="dato"><span>Manejo desde la última carga</span><b id="dManejo">0:00</b></div>
+    <div class="dato"><span>TURBO desde la última carga</span><b id="dTurbo">0:00</b></div>
+    <div class="acciones"><button id="batCargada">Batería cargada: reiniciar contador</button></div>
+    <div class="dato"><span>Motivo del último reinicio del ESP32</span><b id="dReinicio">—</b></div>
+    <div class="dato"><span>Reinicios por bajón de voltaje</span><b id="dBajones">0</b></div>
+    <div class="acciones"><button id="borrarBajones">Poner bajones en 0</button></div>
+    <div class="dato"><span>Señal (RSSI) · latencia</span><b id="dSenal">—</b></div>
+    <div class="dato"><span>Encendido hace</span><b id="dUptime">—</b></div>
+
+    <h3>Aperturas automáticas</h3>
+    <label class="interruptor"><input type="checkbox" id="usarAperturas"> Mostrar aperturas (Embestida, Flanqueo, Finta)</label>
+    <p class="nota">Úsalas solo si el comité aprueba las macros por escrito. Cualquier toque a los controles las cancela.</p>
+
+    <h3>Conexión</h3>
+    <div class="acciones"><button id="btnDesconectar">Desconectar y volver al inicio</button></div>
+  </div>
+</section>
+
+<section class="capa oculto" id="capaCheck">
+  <div class="hoja">
+    <header><h2>Checklist</h2><button id="reiniciarCheck">Reiniciar</button><button id="cerrarCheck">Cerrar</button></header>
+    <h3>Antes del torneo</h3>
+    <div class="lista" id="listaTorneo"></div>
+    <h3>Antes de cada round</h3>
+    <div class="lista" id="listaRound"></div>
+  </div>
+</section>
+
+<section class="capa oculto" id="capaGira" style="z-index:20">
+  <div class="tarjeta"><div class="logo">⟳</div><h1>Gira el teléfono</h1><p>El control se usa en horizontal.</p></div>
+</section>
+
+<script>
+{
+/* ================= Constantes del protocolo (igual que el firmware) ================= */
+const SVC='6c1d4500-5b3f-4e0a-9d2c-53756d50726f', CMD='6c1d4501-5b3f-4e0a-9d2c-53756d50726f',
+      CFG='6c1d4502-5b3f-4e0a-9d2c-53756d50726f', TLM='6c1d4503-5b3f-4e0a-9d2c-53756d50726f',
+      ACT='6c1d4504-5b3f-4e0a-9d2c-53756d50726f';
+const F_ARMADO=1, F_TURBO=2, F_PRUEBA=4;
+const MOTIVOS={0:'Desconocido',1:'Encendido normal',2:'Botón EN / reset',3:'Reinicio por software',4:'Error del programa',5:'Watchdog (interrupción)',6:'Watchdog (tarea)',7:'Watchdog',8:'Despertó de sueño',9:'BAJÓN DE VOLTAJE',10:'SDIO'};
+const AJ_FABRICA={trim:0,minIzq:15,minDer:15,rampa:8,banderas:0,velPrec:45,giroPrec:35,velNorm:80,giroNorm:60,expo:35,giroTurbo:70};
+
+const $=id=>document.getElementById(id);
+const ahora=()=>performance.now();
+
+/* ================= Estado ================= */
+let aj={...AJ_FABRICA};
+const pref=leerPref();
+let modo='norm', armado=false, turboMano=false, pivote=0;
+let modoSim=false, conexion='desconectado';   // desconectado | conectando | conectado | reconectando | sim
+let dev=null, chCmd=null, chCfg=null, chAct=null, escribiendo=false, salirManual=false, tDesconexion=0;
+let seq=0; const enviados=new Array(256).fill(0); let latencia=null;
+let tlm={armado:false,neutro:false,failsafe:false,izq:0,der:0,rssi:0,motivo:null,bajones:0,manejo:0,turbo:0,uptime:0};
+let prueba=null;            // {hasta, izq, der} para prueba recta / asistente
+let asis=null;              // asistente de PWM mínimo
+let macro=null;             // apertura en curso
+let ladoMacro=1;            // 1 = derecha, -1 = izquierda
+let quietoMs=0, giroMs=0, giroSigno=0, ultimoAviso=0;
+let reloj={restante:pref.round, corriendo:false, ultimo:0};
+let pts={n:0,r:0};
+let wakeLock=null;
+
+function leerPref(){
+  const base={esquema:'dividido',round:60,vibrar:true,aperturas:false};
+  try{return {...base,...JSON.parse(localStorage.getItem('sumproteo.pref')||'{}')}}catch(e){return base}
+}
+function guardarPref(){try{localStorage.setItem('sumproteo.pref',JSON.stringify(pref))}catch(e){}}
+function vibra(p){if(pref.vibrar&&navigator.vibrate)try{navigator.vibrate(p)}catch(e){}}
+const mmss=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const hms=s=>s>=3600?Math.floor(s/3600)+' h '+mmss(s%3600):mmss(s);
+
+/* ================= Palancas (flotantes: donde pongas el pulgar es el centro) ================= */
+function crearPalanca(zona,eje,etiquetas){
+  zona.innerHTML='';
+  const pista=document.createElement('div');pista.className='pista '+(eje==='xy'?'xy':eje);
+  const perilla=document.createElement('div');perilla.className='perilla';
+  zona.append(pista,perilla);
+  for(const [cls,txt] of etiquetas){const e=document.createElement('span');e.className='etq '+cls;e.textContent=txt;zona.append(e)}
+  const p={x:0,y:0,id:null,ox:0,oy:0};
+  const rango=()=>Math.max(60,Math.min(zona.clientWidth,zona.clientHeight)*0.32);
+  const pintar=()=>{const r=rango()*0.8;perilla.style.transform=`translate(${p.x*r}px,${-p.y*r}px)`};
+  zona.addEventListener('pointerdown',e=>{if(p.id!==null)return;p.id=e.pointerId;p.ox=e.clientX;p.oy=e.clientY;zona.setPointerCapture(e.pointerId);zona.classList.add('activa');cancelarMacro()});
+  zona.addEventListener('pointermove',e=>{if(e.pointerId!==p.id)return;const r=rango();
+    let x=(e.clientX-p.ox)/r, y=-(e.clientY-p.oy)/r;
+    if(eje==='v')x=0; if(eje==='h')y=0;
+    const m=Math.hypot(x,y); if(m>1){x/=m;y/=m}
+    p.x=x;p.y=y;pintar()});
+  const soltar=e=>{if(e.pointerId!==p.id)return;p.id=null;p.x=0;p.y=0;pintar();zona.classList.remove('activa')};
+  zona.addEventListener('pointerup',soltar);zona.addEventListener('pointercancel',soltar);
+  return p;
+}
+let palIzq, palDer;
+function armarEsquema(){
+  const zi=$('zonaIzq'), zd=$('zonaDer');
+  if(pref.esquema==='tanque'){
+    palIzq=crearPalanca(zi,'v',[['ar','Rueda izq ▲'],['ab','▼']]);
+    palDer=crearPalanca(zd,'v',[['ar','Rueda der ▲'],['ab','▼']]);
+  }else if(pref.esquema==='joystick'){
+    palIzq=crearPalanca(zi,'xy',[['ar','Adelante'],['ab','Atrás']]);
+    palDer=crearPalanca(zd,'v',[['ar','(sin uso en joystick)']]);
+    zd.style.opacity=.35;
+  }else{
+    palIzq=crearPalanca(zi,'v',[['ar','Adelante'],['ab','Atrás']]);
+    palDer=crearPalanca(zd,'h',[['iz','◀ Izq'],['de','Der ▶']]);
+  }
+  if(pref.esquema!=='joystick')zd.style.opacity=1;
+}
+
+/* Botones de mantener */
+function mantener(el,onDown,onUp){
+  let id=null;
+  el.addEventListener('pointerdown',e=>{id=e.pointerId;el.setPointerCapture(id);el.classList.add('on');onDown()});
+  const up=e=>{if(e.pointerId!==id)return;id=null;el.classList.remove('on');onUp()};
+  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+}
+mantener($('btnTurbo'),()=>{turboMano=true;cancelarMacro();vibra(15)},()=>turboMano=false);
+mantener($('pivIzq'),()=>{pivote=-1;cancelarMacro()},()=>{if(pivote===-1)pivote=0});
+mantener($('pivDer'),()=>{pivote=1;cancelarMacro()},()=>{if(pivote===1)pivote=0});
+
+for(const b of $('modos').children)b.addEventListener('click',()=>{modo=b.dataset.m;
+  for(const x of $('modos').children)x.classList.toggle('sel',x===b);vibra(10)});
+
+/* ================= Mezcla: palancas -> velocidad de cada rueda ================= */
+function curva(v){const dz=.05,a=Math.abs(v);if(a<dz)return 0;let n=(a-dz)/(1-dz);const e=aj.expo/100;n=(1-e)*n+e*n*n*n;return Math.sign(v)*Math.min(1,n)}
+function parametrosModo(){
+  if(turboMano||modo==='turbo')return {vel:100,giro:modo==='prec'?aj.giroPrec:modo==='norm'?aj.giroNorm:aj.giroTurbo};
+  return modo==='prec'?{vel:aj.velPrec,giro:aj.giroPrec}:{vel:aj.velNorm,giro:aj.giroNorm};
+}
+function calcular(){
+  if(prueba){return [prueba.izq,prueba.der]}
+  if(macro){const v=pasoMacro();if(v)return v}
+  const m=parametrosModo();
+  let L=0,R=0;
+  if(pivote){const p=(turboMano||modo==='turbo')?100:Math.max(m.giro,40);L=pivote*p;R=-pivote*p}
+  else if(pref.esquema==='tanque'){L=curva(palIzq.y)*m.vel;R=curva(palDer.y)*m.vel}
+  else{
+    const st=pref.esquema==='joystick'?palIzq:{y:palIzq.y,x:palDer.x};
+    const t=curva(st.y)*m.vel, s=curva(st.x)*m.giro;
+    L=t+s;R=t-s;const mx=Math.max(Math.abs(L),Math.abs(R));if(mx>100){L*=100/mx;R*=100/mx}
+  }
+  return [Math.round(L),Math.round(R)];
+}
+
+/* ================= Aperturas (macros) ================= */
+const MACROS={  // [ms, izq, der] para atacar hacia la DERECHA; a la izquierda se espejean
+  embestida:[[700,100,100]],
+  flanqueo:[[350,100,45],[450,100,100]],
+  finta:[[150,80,80],[200,0,0],[180,80,-80],[500,100,100]]
+};
+function iniciarMacro(n){if(!armado||tlm.neutro&&!modoSim)return;macro={pasos:MACROS[n],i:0,t0:ahora()};vibra(20)}
+function pasoMacro(){
+  let t=ahora()-macro.t0;
+  for(const [ms,a,b] of macro.pasos){if(t<ms)return ladoMacro>0?[a,b]:[b,a];t-=ms}
+  macro=null;return null;
+}
+function cancelarMacro(){macro=null}
+for(const b of $('aperturas').querySelectorAll('[data-a]'))b.addEventListener('click',()=>iniciarMacro(b.dataset.a));
+$('lado').addEventListener('click',()=>{ladoMacro=-ladoMacro;$('lado').textContent=ladoMacro>0?'Der':'Izq'});
+
+/* ================= Armar / desarmar ================= */
+const btnArmar=$('btnArmar'), llenado=btnArmar.querySelector('.llenado');
+let tArmar=null, rafArmar=0;
+btnArmar.addEventListener('pointerdown',e=>{
+  if(armado){desarmar();return}
+  if(conexion!=='conectado'&&conexion!=='sim'){mostrarBanda('Conecta el robot primero','alerta',1500);return}
+  btnArmar.setPointerCapture(e.pointerId);tArmar=ahora();
+  const anim=()=>{if(tArmar===null)return;const f=Math.min(1,(ahora()-tArmar)/500);llenado.style.transform=`scaleX(${f})`;
+    if(f>=1){tArmar=null;armar()}else rafArmar=requestAnimationFrame(anim)};anim();
+});
+const cancelarArmar=()=>{tArmar=null;cancelAnimationFrame(rafArmar);llenado.style.transform='scaleX(0)'};
+btnArmar.addEventListener('pointerup',cancelarArmar);btnArmar.addEventListener('pointercancel',cancelarArmar);
+function armar(){
+  armado=true;llenado.style.transform='scaleX(0)';btnArmar.classList.add('armado');$('txtArmar').textContent='ARMADO · TOCA = PARO';
+  quietoMs=giroMs=0;if(reloj.restante<=0)reiniciarReloj();reloj.corriendo=true;reloj.ultimo=ahora();
+  $('btnAjustes').classList.add('oculto');$('btnCheck').classList.add('oculto');vibra([40,40,40]);
+}
+function desarmar(){
+  armado=false;macro=null;btnArmar.classList.remove('armado');$('txtArmar').textContent='MANTÉN: ARMAR';
+  reloj.corriendo=false;$('btnAjustes').classList.remove('oculto');$('btnCheck').classList.remove('oculto');vibra(120);
+}
+
+/* ================= Reloj y marcador ================= */
+function reiniciarReloj(){reloj.restante=pref.round;reloj.corriendo=false;pintarReloj()}
+function pintarReloj(){$('reloj').textContent=mmss(Math.ceil(reloj.restante));$('reloj').classList.toggle('fin',reloj.restante<=10)}
+$('reloj').addEventListener('click',()=>{if(!armado)reiniciarReloj()});
+function marcador(lado){
+  let t=null;const el=$(lado==='n'?'ptsN':'ptsR');
+  el.addEventListener('pointerdown',()=>{t=setTimeout(()=>{pts={n:0,r:0};pintarPts();t=null;vibra(60)},700)});
+  el.addEventListener('pointerup',()=>{if(t){clearTimeout(t);t=null;if(!armado){pts[lado]=(pts[lado]+1)%3;pintarPts();reiniciarReloj()}}});
+}
+function pintarPts(){$('ptsN').textContent=pts.n;$('ptsR').textContent=pts.r}
+marcador('n');marcador('r');
+
+/* ================= Banda de avisos ================= */
+let bandaTemp=null;
+function mostrarBanda(txt,clase,ms){bandaTemp={txt,clase,hasta:ahora()+ms}}
+function pintarBanda(){
+  const b=$('banda');let txt,clase='';
+  if(bandaTemp&&ahora()<bandaTemp.hasta){txt=bandaTemp.txt;clase=bandaTemp.clase}
+  else if(conexion==='reconectando'){txt=armado?'SIN SEÑAL · frenando · reconectando…':'Reconectando…';clase='alerta'}
+  else if(asis){txt='Asistente de PWM mínimo';clase='info'}
+  else if(prueba){txt='Prueba en curso';clase='info'}
+  else if(!armado){txt='Desarmado · el robot no se mueve'}
+  else if(tlm.neutro&&!modoSim){txt='Suelta los controles para empezar';clase='info'}
+  else if(quietoMs>=7000){txt='¡MUÉVETE! '+(10-Math.floor(quietoMs/1000))+' s';clase='alerta'}
+  else if(giroMs>=7000){txt='¡DEJA DE GIRAR! '+(10-Math.floor(giroMs/1000))+' s';clase='alerta'}
+  else if(macro){txt='Apertura en curso';clase='info'}
+  else if(turboMano||modo==='turbo'){txt='TURBO';clase='info'}
+  else txt='Armado';
+  if(b.textContent!==txt)b.textContent=txt;b.className=clase;
+}
+
+/* ================= Bluetooth ================= */
+const hayBT=!!(navigator.bluetooth&&navigator.bluetooth.requestDevice);
+if(!hayBT)$('avisoInicio').textContent=window.self!==window.top
+  ?'Esta vista no permite Bluetooth. Abre la app desde su página propia en Chrome para Android. El simulador sí funciona aquí.'
+  :'Este navegador no tiene Bluetooth web. Usa Chrome en Android (con Bluetooth y ubicación encendidos).';
+
+async function conectar(){
+  if(!hayBT){$('avisoInicio').textContent='Bluetooth web no disponible aquí. Prueba el simulador o abre la app en Chrome para Android.';return}
+  try{
+    await pantallaCompleta();
+    dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]},{name:'SumProteo'}],optionalServices:[SVC]});
+    dev.addEventListener('gattserverdisconnected',alDesconectar);
+    salirManual=false;conexion='conectando';mostrarControl();
+    await abrirGatt();
+  }catch(e){
+    conexion='desconectado';
+    if(e&&e.name==='NotFoundError')$('avisoInicio').textContent='No elegiste el robot. ¿Está encendido con el LED parpadeando lento?';
+    else $('avisoInicio').textContent='No se pudo conectar: '+(e&&e.message||e);
+    mostrarInicio();
+  }
+}
+async function abrirGatt(){
+  const srv=await dev.gatt.connect();
+  const s=await srv.getPrimaryService(SVC);
+  chCmd=await s.getCharacteristic(CMD);chCfg=await s.getCharacteristic(CFG);chAct=await s.getCharacteristic(ACT);
+  const t=await s.getCharacteristic(TLM);
+  t.addEventListener('characteristicvaluechanged',e=>leerTelemetria(e.target.value));
+  await t.startNotifications();
+  leerAjustes(await chCfg.readValue());
+  conexion='conectado';escribiendo=false;vibra([30,30,30]);pedirWakeLock();
+}
+async function alDesconectar(){
+  if(salirManual){conexion='desconectado';return}
+  conexion='reconectando';tDesconexion=ahora();vibra([200,80,200]);
+  while(conexion==='reconectando'&&!salirManual){
+    try{await abrirGatt();return}catch(e){await new Promise(r=>setTimeout(r,350))}
+  }
+}
+function desconectar(){
+  salirManual=true;if(armado)desarmar();
+  try{dev&&dev.gatt.connected&&dev.gatt.disconnect()}catch(e){}
+  conexion='desconectado';modoSim=false;cerrarCapas();mostrarInicio();
+}
+function enviar(L,R,band){
+  seq=(seq+1)&255;enviados[seq]=ahora();
+  if(modoSim){simular(L,R,band);return}
+  if(conexion!=='conectado'||!chCmd||escribiendo)return;
+  escribiendo=true;
+  const b=new Int8Array([L,R,band,seq<128?seq:seq-256]);
+  chCmd.writeValueWithoutResponse(b.buffer).catch(()=>{}).finally(()=>escribiendo=false);
+}
+function leerTelemetria(dv){
+  if(dv.byteLength<20)return;
+  const f=dv.getUint8(1);
+  tlm={armado:!!(f&1),neutro:!!(f&2),failsafe:!!(f&4),izq:dv.getInt8(2),der:dv.getInt8(3),rssi:dv.getInt8(5),
+    motivo:dv.getUint8(6),bajones:dv.getUint8(7),manejo:dv.getUint32(8,true),turbo:dv.getUint32(12,true),uptime:dv.getUint16(16,true)};
+  const s=dv.getUint8(4), edad=dv.getUint16(18,true);
+  if(enviados[s]){const rtt=ahora()-enviados[s]-edad;if(rtt>0&&rtt<2000)latencia=latencia==null?rtt:latencia*.8+rtt*.2}
+}
+function leerAjustes(dv){
+  if(dv.byteLength!==12)return;
+  aj={trim:dv.getInt8(1),minIzq:dv.getUint8(2),minDer:dv.getUint8(3),rampa:dv.getUint8(4),banderas:dv.getUint8(5),
+    velPrec:dv.getUint8(6),giroPrec:dv.getUint8(7),velNorm:dv.getUint8(8),giroNorm:dv.getUint8(9),expo:dv.getUint8(10),giroTurbo:dv.getUint8(11)};
+  pintarAjustes();
+}
+let tGuardar=0;
+function guardarAjustes(){
+  clearTimeout(tGuardar);$('guardado').textContent='Guardando…';
+  tGuardar=setTimeout(async()=>{
+    const b=new Uint8Array([1,aj.trim&255,aj.minIzq,aj.minDer,aj.rampa,aj.banderas,aj.velPrec,aj.giroPrec,aj.velNorm,aj.giroNorm,aj.expo,aj.giroTurbo]);
+    try{
+      if(modoSim){try{localStorage.setItem('sumproteo.sim',JSON.stringify(aj))}catch(e){}}
+      else await chCfg.writeValueWithResponse(b);
+      $('guardado').textContent='Guardado en el robot';
+    }catch(e){$('guardado').textContent='No se guardó: revisa la conexión'}
+  },350);
+}
+async function accion(op){
+  if(modoSim){if(op===1){sim.manejo=0;sim.turbo=0}if(op===4)sim.bajones=0;if(op===2||op===3)prueba={hasta:ahora()+700,izq:op===2?40:0,der:op===3?40:0,sinArmar:true};return}
+  try{await chAct.writeValueWithResponse(new Uint8Array([op]))}catch(e){mostrarBanda('No se pudo: revisa la conexión','alerta',1500)}
+}
+
+/* ================= Simulador ================= */
+const sim={neutro:true,armado:false,manejo:0,turbo:0,bajones:0,t0:ahora(),uL:0,uR:0};
+function iniciarSim(){
+  modoSim=true;conexion='sim';
+  try{const g=JSON.parse(localStorage.getItem('sumproteo.sim')||'null');if(g)aj={...AJ_FABRICA,...g}}catch(e){}
+  pintarAjustes();pantallaCompleta();mostrarControl();pedirWakeLock();
+}
+function simular(L,R,band){
+  const arm=!!(band&F_ARMADO);
+  if(arm&&!sim.armado){sim.neutro=true}
+  sim.armado=arm;
+  if(band&F_PRUEBA)sim.neutro=false;
+  if(sim.neutro&&L===0&&R===0)sim.neutro=false;
+  let a=0,b=0;
+  if(arm&&!sim.neutro){
+    const tr=aj.trim;let l=L*(tr<0?(100+tr)/100:1),r=R*(tr>0?(100-tr)/100:1);
+    const mn=(v,m)=>Math.abs(v)<.5?0:Math.sign(v)*(m+Math.abs(v)*(100-m)/100);
+    a=Math.round(mn(l,aj.minIzq));b=Math.round(mn(r,aj.minDer));
+    if(aj.banderas&1)a=-a;if(aj.banderas&2)b=-b;if(aj.banderas&4)[a,b]=[b,a];
+    if(Math.abs(a)>5||Math.abs(b)>5)sim.manejo+=.02;if(Math.abs(L)>=95||Math.abs(R)>=95)sim.turbo+=.02;
+  }
+  if(prueba&&prueba.sinArmar){a=prueba.izq;b=prueba.der}
+  tlm={armado:arm,neutro:sim.neutro&&arm,failsafe:false,izq:a,der:b,rssi:-48,motivo:1,bajones:sim.bajones,
+    manejo:Math.floor(sim.manejo),turbo:Math.floor(sim.turbo),uptime:Math.floor((ahora()-sim.t0)/1000)};
+  latencia=16+Math.random()*6;
+}
+
+/* ================= Lazo principal: 50 paquetes por segundo ================= */
+let tPrev=ahora();
+setInterval(()=>{
+  const t=ahora(),dt=t-tPrev;tPrev=t;
+  if(conexion==='desconectado')return;
+  if(prueba&&t>prueba.hasta){prueba=null}
+  if(asis)pasoAsistente(t);
+  // Sin señal mucho tiempo: el firmware se desarma a los 20 s; la app también
+  if(conexion==='reconectando'&&armado&&t-tDesconexion>20000)desarmar();
+  const [L,R]=calcular();
+  let band=0;
+  if(armado)band|=F_ARMADO;
+  if(turboMano||modo==='turbo'||macro)band|=F_TURBO;
+  if(prueba&&!prueba.sinArmar)band|=F_ARMADO|F_PRUEBA|F_TURBO;
+  enviar(armado||(prueba&&!prueba.sinArmar)?L:0, armado||(prueba&&!prueba.sinArmar)?R:0, band);
+  // Contadores de amonestación (solo armado)
+  if(armado&&!(tlm.neutro&&!modoSim)&&conexion!=='reconectando'){
+    if(Math.max(Math.abs(L),Math.abs(R))<8)quietoMs+=dt;else quietoMs=0;
+    const g=L-R, gira=(L*R<0&&Math.min(Math.abs(L),Math.abs(R))>15)||Math.abs(g)>40;
+    if(gira&&Math.sign(g)===giroSigno)giroMs+=dt;else{giroMs=gira?dt:0;giroSigno=Math.sign(g)}
+    if((quietoMs>=7000||giroMs>=7000)&&t-ultimoAviso>1000){ultimoAviso=t;vibra(250)}
+  }else{quietoMs=0;giroMs=0}
+  if(reloj.corriendo){reloj.restante-=(t-reloj.ultimo)/1000;reloj.ultimo=t;
+    if(reloj.restante<=0){reloj.restante=0;reloj.corriendo=false;vibra([400,100,400])}}
+},20);
+
+/* ================= Pintar en pantalla ================= */
+function pintar(){
+  const e=$('estado');
+  if(conexion==='sim'){e.textContent='Simulador';e.className='pill sim'}
+  else if(conexion==='conectado'){e.textContent='SumProteo · '+(latencia==null?'…':Math.round(latencia)+' ms');e.className='pill ok'}
+  else if(conexion==='conectando'){e.textContent='Conectando…';e.className='pill'}
+  else if(conexion==='reconectando'){e.textContent='Reconectando…';e.className='pill mal'}
+  else{e.textContent='Desconectado';e.className='pill mal'}
+  $('uso').textContent='Manejo '+mmss(tlm.manejo)+' · Turbo '+mmss(tlm.turbo);
+  for(const [lado,v] of [['I',tlm.izq],['D',tlm.der]]){
+    const bar=$('bar'+lado),a=Math.min(100,Math.abs(v))/2;
+    bar.style.left=v>=0?'50%':(50-a)+'%';bar.style.width=a+'%';bar.style.background=Math.abs(v)>=95?'var(--oro)':'';
+    $('num'+lado).textContent=v+' %';
+  }
+  $('cQuieto').textContent=Math.floor(quietoMs/1000);$('cQuieto').className=quietoMs>=7000?'cal':'';
+  $('cGiro').textContent=Math.floor(giroMs/1000);$('cGiro').className=giroMs>=7000?'cal':'';
+  $('lat').textContent=latencia==null?'— ms':Math.round(latencia)+' ms';
+  $('btnTurbo').classList.toggle('on',turboMano);
+  pintarReloj();pintarBanda();
+  if(!$('capaAjustes').classList.contains('oculto')){
+    $('dManejo').textContent=hms(tlm.manejo);$('dTurbo').textContent=hms(tlm.turbo);
+    $('dReinicio').textContent=tlm.motivo==null?'—':(MOTIVOS[tlm.motivo]||('Código '+tlm.motivo));
+    $('dReinicio').style.color=tlm.motivo===9?'var(--oro)':'';
+    $('dBajones').textContent=tlm.bajones;$('dBajones').style.color=tlm.bajones?'var(--oro)':'';
+    $('dSenal').textContent=(tlm.rssi?tlm.rssi+' dBm':'—')+' · '+(latencia==null?'—':Math.round(latencia)+' ms');
+    $('dUptime').textContent=hms(tlm.uptime);
+  }
+  requestAnimationFrame(pintar);
+}
+
+/* ================= Ajustes ================= */
+const RANGOS=['expo','velPrec','giroPrec','velNorm','giroNorm','giroTurbo','minIzq','minDer','trim','rampa'];
+const fmt={expo:v=>v+' %',trim:v=>v===0?'0':(v<0?'◀ ':'')+Math.abs(v)+(v>0?' ▶':''),rampa:v=>v*10+' ms'};
+function pintarAjustes(){
+  for(const k of RANGOS){$(k).value=aj[k];$('o'+k[0].toUpperCase()+k.slice(1)).textContent=(fmt[k]||(v=>v+' %'))(aj[k])}
+  $('invIzq').checked=!!(aj.banderas&1);$('invDer').checked=!!(aj.banderas&2);$('intercambiar').checked=!!(aj.banderas&4);
+  for(const b of $('optEsquema').children)b.classList.toggle('sel',b.dataset.v===pref.esquema);
+  for(const b of $('optRound').children)b.classList.toggle('sel',+b.dataset.v===pref.round);
+  $('vibrar').checked=pref.vibrar;$('usarAperturas').checked=pref.aperturas;
+  $('aperturas').classList.toggle('oculto',!pref.aperturas);
+}
+for(const k of RANGOS)$(k).addEventListener('input',()=>{aj[k]=+$(k).value;pintarAjustes();guardarAjustes()});
+for(const [id,bit] of [['invIzq',1],['invDer',2],['intercambiar',4]])
+  $(id).addEventListener('change',()=>{aj.banderas=$(id).checked?aj.banderas|bit:aj.banderas&~bit;guardarAjustes()});
+for(const b of $('optEsquema').children)b.addEventListener('click',()=>{pref.esquema=b.dataset.v;guardarPref();armarEsquema();pintarAjustes()});
+for(const b of $('optRound').children)b.addEventListener('click',()=>{pref.round=+b.dataset.v;guardarPref();if(!armado)reiniciarReloj();pintarAjustes()});
+$('vibrar').addEventListener('change',()=>{pref.vibrar=$('vibrar').checked;guardarPref()});
+$('usarAperturas').addEventListener('change',()=>{pref.aperturas=$('usarAperturas').checked;guardarPref();pintarAjustes()});
+$('batCargada').addEventListener('click',()=>{accion(1);mostrarBanda('Contador de batería en 0','info',1500)});
+$('borrarBajones').addEventListener('click',()=>accion(4));
+$('probarIzq').addEventListener('click',()=>accion(2));
+$('probarDer').addEventListener('click',()=>accion(3));
+$('pruebaRecta').addEventListener('click',()=>{if(armado)return;prueba={hasta:ahora()+2000,izq:aj.velNorm,der:aj.velNorm}});
+$('btnDesconectar').addEventListener('click',desconectar);
+
+/* Asistente de PWM mínimo: pone el mínimo en 0 y sube la salida 1 % cada 250 ms */
+function iniciarAsistente(lado){
+  if(armado)return;
+  asis={lado,val:0,t:ahora(),previo:aj[lado]};aj[lado]=0;guardarAjustes();
+  $('asisLado').textContent=lado==='minIzq'?'izquierdo':'derecho';$('asistente').classList.remove('oculto');
+}
+function pasoAsistente(t){
+  if(t-asis.t>250){asis.t=t;asis.val=Math.min(60,asis.val+1);if(asis.val>=60){terminarAsistente(false);return}}
+  $('asisVal').textContent=asis.val;
+  const v=asis.val;prueba={hasta:t+100,izq:asis.lado==='minIzq'?v:0,der:asis.lado==='minDer'?v:0};
+}
+function terminarAsistente(ok){
+  if(!asis)return;
+  aj[asis.lado]=ok?Math.min(60,asis.val+2):asis.previo;   // +2 % de margen
+  asis=null;prueba=null;$('asistente').classList.add('oculto');pintarAjustes();guardarAjustes();
+}
+$('asisIzq').addEventListener('click',()=>iniciarAsistente('minIzq'));
+$('asisDer').addEventListener('click',()=>iniciarAsistente('minDer'));
+$('asisYa').addEventListener('click',()=>terminarAsistente(true));
+$('asisCancelar').addEventListener('click',()=>terminarAsistente(false));
+
+/* ================= Checklist ================= */
+const CHECK={
+  listaTorneo:['Batería al 100 % y contador reiniciado ("Batería cargada")','Peso ≤ 345 g y ≤ 98 mm por lado','Prueba de la hoja aprobada','Teléfono en modo avión con Bluetooth, notificaciones apagadas y sin ahorro de batería','Teléfono de respaldo con la app instalada y probado','Respuesta escrita del comité (impresa o captura)'],
+  listaRound:['Limpiar llantas','Encender el robot: LED parpadeando lento','Conectar la app: LED fijo','Toque de prueba fuera del dojo (armar, avanzar, desarmar)','Elegir apertura y modo','Colocar tocando la línea blanca en el conteo 1-2-3']
+};
+function pintarCheck(){
+  let marcados={};try{marcados=JSON.parse(localStorage.getItem('sumproteo.check')||'{}')}catch(e){}
+  for(const [id,items] of Object.entries(CHECK)){
+    const cont=$(id);cont.innerHTML='';
+    items.forEach((txt,i)=>{const k=id+i,l=document.createElement('label'),c=document.createElement('input');
+      c.type='checkbox';c.checked=!!marcados[k];c.addEventListener('change',()=>{marcados[k]=c.checked;try{localStorage.setItem('sumproteo.check',JSON.stringify(marcados))}catch(e){}});
+      const s=document.createElement('span');s.textContent=txt;l.append(c,s);cont.append(l)});
+  }
+}
+$('reiniciarCheck').addEventListener('click',()=>{try{const m=JSON.parse(localStorage.getItem('sumproteo.check')||'{}');for(const k in m)if(k.startsWith('listaRound'))delete m[k];localStorage.setItem('sumproteo.check',JSON.stringify(m))}catch(e){}pintarCheck()});
+
+/* ================= Pantallas ================= */
+function mostrarControl(){$('inicio').classList.add('oculto');$('control').classList.remove('oculto');armarEsquema();revisarGiro()}
+function mostrarInicio(){$('control').classList.add('oculto');$('inicio').classList.remove('oculto')}
+function cerrarCapas(){terminarAsistente(false);$('capaAjustes').classList.add('oculto');$('capaCheck').classList.add('oculto')}
+$('btnAjustes').addEventListener('click',()=>{if(!armado){pintarAjustes();$('capaAjustes').classList.remove('oculto')}});
+$('cerrarAjustes').addEventListener('click',cerrarCapas);
+for(const id of ['btnCheck','btnCheck0'])$(id).addEventListener('click',()=>{if(!armado){pintarCheck();$('capaCheck').classList.remove('oculto')}});
+$('cerrarCheck').addEventListener('click',cerrarCapas);
+$('btnConectar').addEventListener('click',conectar);
+$('btnSim').addEventListener('click',iniciarSim);
+function revisarGiro(){$('capaGira').classList.toggle('oculto',!($('inicio').classList.contains('oculto')&&innerHeight>innerWidth))}
+addEventListener('resize',revisarGiro);
+
+async function pantallaCompleta(){
+  try{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen({navigationUI:'hide'})}catch(e){}
+  try{await screen.orientation.lock('landscape')}catch(e){}
+}
+async function pedirWakeLock(){try{if('wakeLock' in navigator)wakeLock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&conexion!=='desconectado')pedirWakeLock()});
+document.addEventListener('contextmenu',e=>e.preventDefault());
+
+if('serviceWorker' in navigator&&window.self===window.top){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+
+pintarAjustes();pintarPts();requestAnimationFrame(pintar);
+}
+</script>
+</body>
+</html>
